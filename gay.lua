@@ -3,6 +3,7 @@
 
 local ANIMATION_URL = "https://raw.githubusercontent.com/idkshdcs/animation-loading/refs/heads/main/main-loading.lua"
 local LIBRARY_URL = "https://raw.githubusercontent.com/idkshdcs/libarydoeak/e2cabc4cc2ef88d0f06987e6e678ceb4986109a4/main-libary.lua"
+local LIBRARY_BUILD = "e2cabc4cc2ef88d0f06987e6e678ceb4986109a4"
 
 local function loadModule(url, label)
     local ok, source = pcall(function() return game:HttpGet(url) end)
@@ -22,7 +23,14 @@ local ok, err = pcall(function()
         error("main-loading.lua did not return an animation module", 0)
     end
 
-    local libraryChunk = loadModule(LIBRARY_URL, "main-libary.lua")
+    local librarySourceOk, librarySource = pcall(function() return game:HttpGet(LIBRARY_URL) end)
+    if not librarySourceOk then error("main-libary.lua download failed: " .. tostring(librarySource), 0) end
+    if type(librarySource) ~= "string" or not librarySource:find('tostring(__state.serverDetail or "")', 1, true) then
+        error("STALE LIBRARY RESPONSE: expected build " .. LIBRARY_BUILD, 0)
+    end
+    print("[gay.lua] verified library build " .. LIBRARY_BUILD)
+    local libraryChunk, compileError = loadstring(librarySource)
+    if not libraryChunk then error("main-libary.lua compile failed: " .. tostring(compileError), 0) end
     libraryChunk()
 end)
 
