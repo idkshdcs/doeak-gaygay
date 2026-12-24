@@ -70,6 +70,10 @@ local TEXT = {
 		run = "Apply", scanBtn = "Scan", confirm = "Tap again", deleteBtn = "Delete", hideAllBtn = "Hide all",
 		showAllBtn = "Show all", hideBtn = "Hide", hiddenBtn = "Hidden", selectAllBtn = "Select all",
 		press = "Press a key", copy = "Copy", copied = "Copied", resetBtn = "Reset", iconHint = "Icon id or link",
+		attackRange = { "Attack range" }, autoAttack = { "Auto-attack entities", "Activates your equipped Tool when eligible humanoid targets are inside the yellow zone" },
+		autoAim = { "Auto-aim", "Softly guides the camera toward the selected target" }, autoLock = { "Auto-lock", "Snaps the camera toward the nearest player" },
+		walkWater = { "Walk on water", "Creates a temporary local platform beneath your character" }, removeLava = { "Remove lava", "Locally hides and disables parts identified as lava" },
+		teleportSpeed = { "Teleport tween speed" }, secTeleport = "Teleport movement",
 		secThis = "This server", reload = { "Reload after teleport", "Needs FPSBoost.lua in the workspace folder" },
 		noFile = "Save this script as FPSBoost.lua in the workspace folder", tween = { "Menu animation speed" }, secList = "Players here", follow = { "Follow the mouse", "Off keeps it at screen center" },
 		gameName = { "Game" }, restricted = "Roblox blocked this teleport (773): the place is restricted", secJoin = "Join by id", secHop = "Server hop", joinBtn = "Join", goBtn = "Go",
@@ -123,6 +127,10 @@ local TEXT = {
 		run = "Áp dụng", scanBtn = "Quét", confirm = "Bấm lại", deleteBtn = "Xóa", hideAllBtn = "Ẩn hết",
 		showAllBtn = "Hiện hết", hideBtn = "Ẩn", hiddenBtn = "Đã ẩn", selectAllBtn = "Chọn tất cả",
 		press = "Nhấn phím", copy = "Sao chép", copied = "Đã chép", resetBtn = "Đặt lại", iconHint = "ID hoặc link",
+		attackRange = { "Tầm đánh" }, autoAttack = { "Tự động tấn công thực thể", "Kích hoạt Tool đang cầm khi mục tiêu hợp lệ ở trong vùng vàng" },
+		autoAim = { "Tự động ngắm", "Điều hướng camera mượt về mục tiêu đã chọn" }, autoLock = { "Khóa mục tiêu", "Khóa camera vào người chơi gần nhất" },
+		walkWater = { "Đi trên mặt nước", "Tạo sàn cục bộ tạm thời dưới nhân vật" }, removeLava = { "Xóa dung nham", "Ẩn và vô hiệu hóa các phần được nhận diện là dung nham" },
+		teleportSpeed = { "Tốc độ tween dịch chuyển" }, secTeleport = "Di chuyển dịch chuyển",
 		secThis = "Máy chủ này", reload = { "Tự chạy lại khi đổi máy chủ", "Cần FPSBoost.lua trong thư mục workspace" },
 		noFile = "Lưu script tên FPSBoost.lua vào thư mục workspace", tween = { "Tốc độ hiệu ứng menu" }, secList = "Người chơi ở đây", follow = { "Theo chuột", "Tắt thì nằm giữa màn hình" },
 		gameName = { "Trò chơi" }, restricted = "Roblox chặn dịch chuyển (773): nơi này bị hạn chế", secJoin = "Vào bằng id", secHop = "Đổi máy chủ", joinBtn = "Vào", goBtn = "Đi",
@@ -169,7 +177,7 @@ local parentGui
 local ok, hui = pcall(function() return gethui() end)
 if ok and typeof(hui) == "Instance" then parentGui = hui
 else parentGui = LocalPlayer:WaitForChild("PlayerGui") end
-local VERSION = 19
+local VERSION = 23
 -- Refuse only a copy of this version that finished loading. Older or half-loaded
 -- copies are stopped and replaced, so they can never block a new run.
 local existing = parentGui:FindFirstChild("CuteBoostUI")
@@ -1213,25 +1221,239 @@ switch(info, "hud", function() return hudOn end, function()
 end)
 action(info, "pvpFast", function() return T("run") end, function() raise(MAXLEVEL) end)
 
--- Names only, refreshed when players join or leave.
+-- Local attack-range visualizer. This is a client-side indicator, not a server hitbox.
+local attackRange, rangeDisc = 30, nil
+local autoAttackEnabled = false
+local rangeSection = section(pvp, "secInfo")
+slider(rangeSection, "attackRange", 10, 100, 5,
+	function() return attackRange end,
+	function(v) attackRange = v end,
+	function(v) return tostring(v) .. " studs" end)
+switch(rangeSection, "autoAttack", function() return autoAttackEnabled end, function()
+	autoAttackEnabled = not autoAttackEnabled
+	refresh()
+end)
 do
-	local listCard = section(pvp, "secList")
-	local holder = row(listCard, 96)
-	local names = label(holder, 14, 8, ROW - 28, 80, 12)
-	names.TextYAlignment = Enum.TextYAlignment.Top
-	local function show(leaving)
-		local all = {}
-		for _, other in ipairs(Players:GetPlayers()) do
-			if other ~= leaving then table.insert(all, tostring(other.DisplayName)) end
+	local rangeLabel = label(rangeSection.card, 14, rangeSection.h, ROW - 28, 22, 11, false, true)
+	rangeLabel.Text = "Attack range indicator (visual only)"
+	grow(rangeSection, 24)
+	rangeDisc = Instance.new("Part")
+	rangeDisc.Name = "CuteBoostAttackRange"
+	rangeDisc.Shape = Enum.PartType.Cylinder
+	rangeDisc.Anchored = true
+	rangeDisc.CanCollide = false
+	rangeDisc.CanTouch = false
+	rangeDisc.CanQuery = false
+	rangeDisc.Material = Enum.Material.Neon
+	rangeDisc.Transparency = 0.88
+	rangeDisc.Color = YELLOW
+	rangeDisc.Size = Vector3.new(0.12, attackRange * 2, attackRange * 2)
+	rangeDisc.Parent = workspace
+	connect(RunService.RenderStepped, function()
+		local character = LocalPlayer.Character
+		local root = character and character:FindFirstChild("HumanoidRootPart")
+		if root then
+			rangeDisc.Size = Vector3.new(0.12, attackRange * 2, attackRange * 2)
+			rangeDisc.CFrame = CFrame.new(root.Position - Vector3.new(0, 2.8, 0)) * CFrame.Angles(0, 0, math.rad(90))
+			rangeDisc.Transparency = 0.88
+		else
+			rangeDisc.Transparency = 1
 		end
-		local count = #all
-		while #all > 30 do table.remove(all) end
-		names.Text = count .. ": " .. table.concat(all, ", ") .. (count > 30 and " ..." or "")
-	end
-	painter(show)
-	connect(Players.PlayerAdded, function() show() end)
-	connect(Players.PlayerRemoving, show)
+	end)
 end
+
+-- Entity scan: players and NPC models with living Humanoids inside the yellow range.
+-- Uses the equipped Tool's normal activation; game/server weapon rules still apply.
+local autoAimEnabled, autoLockEnabled = false, false
+local aimLine = Instance.new("Part")
+aimLine.Name = "CuteBoostAimGuide"
+aimLine.Anchored, aimLine.CanCollide, aimLine.CanTouch, aimLine.CanQuery = true, false, false, false
+aimLine.Material, aimLine.Color, aimLine.Transparency = Enum.Material.Neon, Color3.fromRGB(80, 220, 255), 0.12
+aimLine.Size = Vector3.new(0.08, 0.08, 1)
+aimLine.Parent = workspace
+local currentAimTarget = nil
+
+local function getLivingTarget(model)
+	if not model or model == LocalPlayer.Character then return nil end
+	local hum = model:FindFirstChildOfClass("Humanoid")
+	local root = model:FindFirstChild("HumanoidRootPart") or model:FindFirstChild("Head")
+	if hum and hum.Health > 0 and root and root:IsA("BasePart") then return hum, root end
+	return nil
+end
+
+local function findNearestTarget(playersOnly)
+	local character = LocalPlayer.Character
+	local origin = character and character:FindFirstChild("HumanoidRootPart")
+	if not origin then return nil end
+	local bestModel, bestRoot, bestDistance = nil, nil, attackRange
+	if playersOnly then
+		for _, plr in ipairs(Players:GetPlayers()) do
+			if plr ~= LocalPlayer then
+				local hum, root = getLivingTarget(plr.Character)
+				if hum and root then
+					local distance = (root.Position - origin.Position).Magnitude
+					if distance <= bestDistance then bestModel, bestRoot, bestDistance = plr.Character, root, distance end
+				end
+			end
+		end
+	else
+		local seen = {}
+		for _, obj in ipairs(workspace:GetDescendants()) do
+			if obj:IsA("Model") and not seen[obj] then
+				seen[obj] = true
+				local hum, root = getLivingTarget(obj)
+				if hum and root then
+					local distance = (root.Position - origin.Position).Magnitude
+					if distance <= bestDistance then bestModel, bestRoot, bestDistance = obj, root, distance end
+				end
+			end
+		end
+	end
+	return bestModel, bestRoot
+end
+
+switch(rangeSection, "autoAim", function() return autoAimEnabled end, function()
+	autoAimEnabled = not autoAimEnabled
+	if not autoAimEnabled then currentAimTarget = nil end
+	refresh()
+end)
+switch(rangeSection, "autoLock", function() return autoLockEnabled end, function()
+	autoLockEnabled = not autoLockEnabled
+	refresh()
+end)
+
+do
+	local attackElapsed = 0
+	connect(RunService.Heartbeat, function(dt)
+		if not autoAttackEnabled then return end
+		attackElapsed = attackElapsed + dt
+		if attackElapsed < 0.3 then return end
+		attackElapsed = 0
+		local character = LocalPlayer.Character
+		local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+		local tool = character and character:FindFirstChildOfClass("Tool")
+		if not humanoid or humanoid.Health <= 0 or not tool then return end
+		local origin = character and character:FindFirstChild("HumanoidRootPart")
+		if not origin then return end
+		local eligible = {}
+		local seen = {}
+		for _, obj in ipairs(workspace:GetDescendants()) do
+			if obj:IsA("Model") and not seen[obj] then
+				seen[obj] = true
+				local targetHumanoid, targetRoot = getLivingTarget(obj)
+				if targetHumanoid and targetRoot
+					and (targetRoot.Position - origin.Position).Magnitude <= attackRange then
+					table.insert(eligible, targetRoot)
+				end
+			end
+		end
+		-- Activate once per eligible target; actual damage/targeting remains controlled by the game.
+		for _, targetRoot in ipairs(eligible) do
+			local camera = workspace.CurrentCamera
+			if camera then
+				local savedCamera = camera.CFrame
+				camera.CFrame = CFrame.lookAt(savedCamera.Position, targetRoot.Position)
+				pcall(function() tool:Activate() end)
+				camera.CFrame = savedCamera
+			else
+				pcall(function() tool:Activate() end)
+			end
+		end
+	end)
+end
+
+do
+	local camera = workspace.CurrentCamera
+	connect(RunService.RenderStepped, function(dt)
+		camera = workspace.CurrentCamera or camera
+		if not camera then aimLine.Transparency = 1 return end
+		local targetModel, targetRoot
+		if autoLockEnabled then
+			targetModel, targetRoot = findNearestTarget(true)
+		elseif autoAimEnabled then
+			targetModel, targetRoot = findNearestTarget(false)
+		end
+		currentAimTarget = targetModel
+		if targetRoot and (autoAimEnabled or autoLockEnabled) then
+			local origin = camera.CFrame.Position
+			local destination = targetRoot.Position
+			local delta = destination - origin
+			aimLine.Size = Vector3.new(0.08, 0.08, math.max(delta.Magnitude, 0.1))
+			aimLine.CFrame = CFrame.lookAt(origin, destination) * CFrame.new(0, 0, -delta.Magnitude / 2)
+			aimLine.Transparency = 0.12
+			local desired = CFrame.lookAt(origin, destination)
+			if autoLockEnabled then
+				camera.CFrame = desired
+			elseif autoAimEnabled then
+				camera.CFrame = camera.CFrame:Lerp(desired, math.clamp(dt * 8, 0, 1))
+			end
+		else
+			aimLine.Transparency = 1
+		end
+	end)
+end
+
+-- Keep teleport speed in its own section above the roster so it cannot overlap player rows.
+local teleportTweenSpeed = 150
+local teleportSection = section(pvp, "secTeleport")
+slider(teleportSection, "teleportSpeed", 100, 250, 5,
+	function() return teleportTweenSpeed end,
+	function(v) teleportTweenSpeed = v end,
+	function(v) return tostring(v) end)
+
+-- Player roster: headshot, display name, username, and a per-player teleport action.
+local playerRows, playerSection = {}, section(pvp, "secList")
+local playerBaseHeight = playerSection.h
+local function teleportToPlayer(target)
+	if not target or target == LocalPlayer then return end
+	local character = LocalPlayer.Character
+	local targetCharacter = target.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	local targetRoot = targetCharacter and targetCharacter:FindFirstChild("HumanoidRootPart")
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	if not root or not targetRoot or not humanoid or humanoid.Health <= 0 then
+		setStatus("unsupported", " - character unavailable")
+		return
+	end
+	local destination = targetRoot.CFrame * CFrame.new(0, 0, 3)
+	local distance = (destination.Position - root.Position).Magnitude
+	local duration = math.max(distance / teleportTweenSpeed, 0.08)
+	local tween = RealTweenService:Create(root, TweenInfo.new(duration, Enum.EasingStyle.Linear),
+		{ CFrame = destination })
+	tween:Play()
+end
+local function rebuildPlayerList()
+	for _, entry in pairs(playerRows) do
+		entry.holder:Destroy()
+	end
+	table.clear(playerRows)
+	playerSection.h = playerBaseHeight
+	local roster = Players:GetPlayers()
+	table.sort(roster, function(a, b)
+		return string.lower(a.DisplayName) < string.lower(b.DisplayName)
+	end)
+	for index, other in ipairs(roster) do
+		local holder = box("Frame", playerSection.card, 0, playerBaseHeight + (index - 1) * 48, ROW, 48)
+		holder.BackgroundTransparency = 1
+		local avatar = box("ImageLabel", holder, 12, 6, 36, 36, 18)
+		avatar.BackgroundColor3 = colors().button
+		avatar.Image = "rbxthumb://type=AvatarHeadShot&id=" .. tostring(other.UserId) .. "&w=150&h=150"
+		local playerName = label(holder, 58, 5, ROW - 190, 19, 12, true)
+		playerName.Text = other.DisplayName
+		local username = label(holder, 58, 24, ROW - 190, 17, 10, false, true)
+		username.Text = "@" .. other.Name
+		local tp = button(holder, ROW - 112, 8, 98, 30, 8)
+		tp.Text = "Teleport"
+		paint(tp)
+		connect(tp.Activated, function() teleportToPlayer(other) end)
+		playerRows[other] = { holder = holder }
+	end
+	local totalHeight = math.max(48, #roster * 48)
+	grow(playerSection, totalHeight)
+end
+rebuildPlayerList()
+connect(Players.PlayerAdded, rebuildPlayerList)
+connect(Players.PlayerRemoving, rebuildPlayerList)
 
 ---------------------------------------------------------------- Player page
 local speedOriginal, jumpOriginal, collideOriginal = {}, {}, {}
@@ -1272,6 +1494,79 @@ switch(move, "noclip", function() return misc.noclip end, function()
 	if not misc.noclip then restoreCollide() end
 	refresh()
 end)
+
+local waterWalkEnabled, removeLavaEnabled = false, false
+local waterPlatform, lavaOriginal = nil, {}
+local worldSection = section(player, "secWorld")
+switch(worldSection, "walkWater", function() return waterWalkEnabled end, function()
+	waterWalkEnabled = not waterWalkEnabled
+	if not waterWalkEnabled and waterPlatform then waterPlatform:Destroy() waterPlatform = nil end
+	refresh()
+end)
+switch(worldSection, "removeLava", function() return removeLavaEnabled end, function()
+	removeLavaEnabled = not removeLavaEnabled
+	if not removeLavaEnabled then
+		for part, state in pairs(lavaOriginal) do
+			if part and part.Parent then pcall(function() part.LocalTransparencyModifier = state.transparency part.CanCollide = state.collide end) end
+		end
+		table.clear(lavaOriginal)
+	end
+	refresh()
+end)
+
+local function isLavaPart(obj)
+	if not obj:IsA("BasePart") then return false end
+	local n = string.lower(obj.Name)
+	return string.find(n, "lava", 1, true) ~= nil or string.find(n, "molten", 1, true) ~= nil
+end
+local lavaScanElapsed = 0
+local function updateWorldHelpers(dt)
+	local character = LocalPlayer.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	if waterWalkEnabled and root then
+		if not waterPlatform or not waterPlatform.Parent then
+			waterPlatform = Instance.new("Part")
+			waterPlatform.Name = "CuteBoostWaterWalk"
+			waterPlatform.Anchored = true
+			waterPlatform.Size = Vector3.new(12, 0.5, 12)
+			waterPlatform.Transparency = 0.35
+			waterPlatform.Material = Enum.Material.ForceField
+			waterPlatform.Color = Color3.fromRGB(80, 190, 255)
+			waterPlatform.CanCollide = true
+			waterPlatform.CanTouch = false
+			waterPlatform.CanQuery = false
+			waterPlatform.Parent = workspace
+		end
+		waterPlatform.CFrame = CFrame.new(root.Position.X, root.Position.Y - 4, root.Position.Z)
+	elseif waterPlatform then
+		waterPlatform:Destroy()
+		waterPlatform = nil
+	end
+	if removeLavaEnabled then
+		lavaScanElapsed = lavaScanElapsed + (dt or 0)
+		if lavaScanElapsed >= 1 then
+			lavaScanElapsed = 0
+			for _, obj in ipairs(workspace:GetDescendants()) do
+				if isLavaPart(obj) and not lavaOriginal[obj] then
+					lavaOriginal[obj] = { transparency = obj.LocalTransparencyModifier, collide = obj.CanCollide }
+					obj.LocalTransparencyModifier = 1
+					obj.CanCollide = false
+				end
+			end
+		end
+	else
+		lavaScanElapsed = 0
+	end
+end
+connect(RunService.Heartbeat, updateWorldHelpers)
+connect(workspace.DescendantAdded, function(obj)
+	if removeLavaEnabled and isLavaPart(obj) and not lavaOriginal[obj] then
+		lavaOriginal[obj] = { transparency = obj.LocalTransparencyModifier, collide = obj.CanCollide }
+		obj.LocalTransparencyModifier = 1
+		obj.CanCollide = false
+	end
+end)
+
 local view = section(player, "secView")
 slider(view, "bright", -3, 3, 0.25, function() return bright end, function(v) bright = v applyBright() end,
 	function(v) return string.format("%+.2f", v) end)
@@ -1734,6 +2029,13 @@ local function unload()
 	applyBright()
 	applyGlow()
 	if black then pcall(function() RunService:Set3dRenderingEnabled(true) end) end
+	if rangeDisc then rangeDisc:Destroy() rangeDisc = nil end
+	if aimLine then aimLine:Destroy() end
+	if waterPlatform then waterPlatform:Destroy() waterPlatform = nil end
+	for part, state in pairs(lavaOriginal) do
+		if part and part.Parent then pcall(function() part.LocalTransparencyModifier = state.transparency part.CanCollide = state.collide end) end
+	end
+	table.clear(lavaOriginal)
 	if cap ~= 0 then pcall(setfpscap, originalCap) end
 	restoreCollide()
 	restoreSpeed()
@@ -1829,21 +2131,307 @@ print("[AutoBoost] loaded, version " .. VERSION)
 
 end
 
-local ok, err = xpcall(main, function(message)
-	return tostring(message) .. "\n" .. debug.traceback()
+local function runMain()
+	local ok, err = xpcall(main, function(message)
+		return tostring(message) .. "\n" .. debug.traceback()
+	end)
+	if not ok then
+		warn("[FPSBoost] " .. err)
+		pcall(function()
+			local errorGui = Instance.new("ScreenGui")
+			local errorBox = Instance.new("TextButton")
+			errorBox.Size = UDim2.new(0.6, 0, 0.4, 0)
+			errorBox.Position = UDim2.new(0.2, 0, 0.3, 0)
+			errorBox.TextWrapped = true
+			errorBox.TextSize = 14
+			errorBox.Text = "FPS Boost error (click to close)\n" .. err
+			errorBox.Activated:Connect(function() errorGui:Destroy() end)
+			errorBox.Parent = errorGui
+			errorGui.Parent = game:GetService("Players").LocalPlayer:WaitForChild("PlayerGui")
+		end)
+	end
+	return ok
+end
+
+-- Client-side key gate. This is a local UI check, not server-side authentication.
+local gatePlayer = game:GetService("Players").LocalPlayer
+local gateTweenService = game:GetService("TweenService")
+local ACCESS_KEY = "gaygaygay"
+local NOTIFICATION_SECONDS = 3
+
+local playerGui = gatePlayer:WaitForChild("PlayerGui")
+local oldGate = playerGui:FindFirstChild("CuteBoostKeyGate")
+if oldGate then oldGate:Destroy() end
+local oldNotice = playerGui:FindFirstChild("CuteBoostKeyNotice")
+if oldNotice then oldNotice:Destroy() end
+
+local gateGui = Instance.new("ScreenGui")
+gateGui.Name = "CuteBoostKeyGate"
+gateGui.ResetOnSpawn = false
+gateGui.IgnoreGuiInset = true
+gateGui.DisplayOrder = 10000
+gateGui.Parent = playerGui
+
+local backdrop = Instance.new("Frame")
+backdrop.Size = UDim2.fromScale(1, 1)
+backdrop.BackgroundColor3 = Color3.fromRGB(5, 8, 14)
+backdrop.BackgroundTransparency = 0.18
+backdrop.BorderSizePixel = 0
+backdrop.Parent = gateGui
+
+local panel = Instance.new("Frame")
+panel.AnchorPoint = Vector2.new(0.5, 0.5)
+panel.Position = UDim2.fromScale(0.5, 0.5)
+panel.Size = UDim2.fromOffset(360, 252)
+panel.BackgroundColor3 = Color3.fromRGB(12, 21, 32)
+panel.BorderSizePixel = 0
+panel.Parent = backdrop
+Instance.new("UICorner", panel).CornerRadius = UDim.new(0, 16)
+local panelStroke = Instance.new("UIStroke")
+panelStroke.Color = Color3.fromRGB(0, 190, 215)
+panelStroke.Transparency = 0.45
+panelStroke.Thickness = 1.2
+panelStroke.Parent = panel
+
+local gateTitle = Instance.new("TextLabel")
+gateTitle.BackgroundTransparency = 1
+gateTitle.Position = UDim2.fromOffset(22, 17)
+gateTitle.Size = UDim2.new(1, -44, 0, 32)
+gateTitle.Font = Enum.Font.GothamBold
+gateTitle.Text = "FPS BOOST  /  ACCESS"
+gateTitle.TextColor3 = Color3.fromRGB(0, 229, 255)
+gateTitle.TextSize = 19
+gateTitle.TextXAlignment = Enum.TextXAlignment.Left
+gateTitle.Parent = panel
+
+local subtitle = Instance.new("TextLabel")
+subtitle.BackgroundTransparency = 1
+subtitle.Position = UDim2.fromOffset(22, 51)
+subtitle.Size = UDim2.new(1, -44, 0, 22)
+subtitle.Font = Enum.Font.Gotham
+subtitle.Text = "Enter your access key to initialize the interface."
+subtitle.TextColor3 = Color3.fromRGB(160, 177, 194)
+subtitle.TextSize = 11
+subtitle.TextXAlignment = Enum.TextXAlignment.Left
+subtitle.Parent = panel
+
+local keyInput = Instance.new("TextBox")
+keyInput.Position = UDim2.fromOffset(22, 91)
+keyInput.Size = UDim2.new(1, -44, 0, 44)
+keyInput.BackgroundColor3 = Color3.fromRGB(25, 39, 54)
+keyInput.BorderSizePixel = 0
+keyInput.Font = Enum.Font.Gotham
+keyInput.PlaceholderText = "Enter access key"
+keyInput.Text = ""
+keyInput.TextColor3 = Color3.fromRGB(240, 248, 255)
+keyInput.PlaceholderColor3 = Color3.fromRGB(145, 160, 175)
+keyInput.TextSize = 14
+keyInput.ClearTextOnFocus = false
+keyInput.TextXAlignment = Enum.TextXAlignment.Left
+keyInput.Parent = panel
+Instance.new("UICorner", keyInput).CornerRadius = UDim.new(0, 9)
+local inputPadding = Instance.new("UIPadding")
+inputPadding.PaddingLeft = UDim.new(0, 12)
+inputPadding.PaddingRight = UDim.new(0, 48)
+inputPadding.Parent = keyInput
+
+local revealKey = Instance.new("TextButton")
+revealKey.Position = UDim2.new(1, -62, 0, 97)
+revealKey.Size = UDim2.fromOffset(34, 32)
+revealKey.BackgroundColor3 = Color3.fromRGB(39, 57, 74)
+revealKey.BorderSizePixel = 0
+revealKey.Font = Enum.Font.GothamBold
+revealKey.Text = "SHOW"
+revealKey.TextColor3 = Color3.fromRGB(190, 210, 225)
+revealKey.TextSize = 9
+revealKey.Parent = panel
+Instance.new("UICorner", revealKey).CornerRadius = UDim.new(0, 7)
+local keyVisible = true
+revealKey.Activated:Connect(function()
+	keyVisible = not keyVisible
+	keyInput.TextTransparency = keyVisible and 0 or 1
+	revealKey.Text = keyVisible and "HIDE" or "SHOW"
 end)
-if not ok then
-	warn("[FPSBoost] " .. err)
-	pcall(function()
-		local errorGui = Instance.new("ScreenGui")
-		local box = Instance.new("TextButton")
-		box.Size = UDim2.new(0.6, 0, 0.4, 0)
-		box.Position = UDim2.new(0.2, 0, 0.3, 0)
-		box.TextWrapped = true
-		box.TextSize = 14
-		box.Text = "FPS Boost error (click to close)\n" .. err
-		box.Activated:Connect(function() errorGui:Destroy() end)
-		box.Parent = errorGui
-		errorGui.Parent = game:GetService("Players").LocalPlayer:WaitForChild("PlayerGui")
+
+local checkKey = Instance.new("TextButton")
+checkKey.Position = UDim2.fromOffset(22, 150)
+checkKey.Size = UDim2.new(1, -44, 0, 42)
+checkKey.BackgroundColor3 = Color3.fromRGB(0, 190, 215)
+checkKey.BorderSizePixel = 0
+checkKey.Font = Enum.Font.GothamBold
+checkKey.Text = "VERIFY KEY"
+checkKey.TextColor3 = Color3.fromRGB(2, 14, 20)
+checkKey.TextSize = 13
+checkKey.AutoButtonColor = true
+checkKey.Parent = panel
+Instance.new("UICorner", checkKey).CornerRadius = UDim.new(0, 9)
+
+local keyStatus = Instance.new("TextLabel")
+keyStatus.BackgroundTransparency = 1
+keyStatus.Position = UDim2.fromOffset(22, 199)
+keyStatus.Size = UDim2.new(1, -44, 0, 28)
+keyStatus.Font = Enum.Font.Gotham
+keyStatus.Text = "Waiting for key..."
+keyStatus.TextColor3 = Color3.fromRGB(150, 170, 188)
+keyStatus.TextSize = 11
+keyStatus.TextXAlignment = Enum.TextXAlignment.Left
+keyStatus.Parent = panel
+
+local noticeSerial = 0
+local function showKeyNotification(success, heading, detail)
+	noticeSerial += 1
+	local thisNotice = noticeSerial
+	local existing = playerGui:FindFirstChild("CuteBoostKeyNotice")
+	if existing then existing:Destroy() end
+
+	local noticeGui = Instance.new("ScreenGui")
+	noticeGui.Name = "CuteBoostKeyNotice"
+	noticeGui.ResetOnSpawn = false
+	noticeGui.IgnoreGuiInset = true
+	noticeGui.DisplayOrder = 10001
+	noticeGui.Parent = playerGui
+
+	local card = Instance.new("Frame")
+	card.AnchorPoint = Vector2.new(0.5, 0)
+	card.Position = UDim2.new(0.5, 0, 0, -112)
+	card.Size = UDim2.new(0.92, 0, 0, 94)
+	card.BackgroundColor3 = Color3.fromRGB(13, 23, 35)
+	card.BorderSizePixel = 0
+	card.Parent = noticeGui
+	local widthLimit = Instance.new("UISizeConstraint")
+	widthLimit.MaxSize = Vector2.new(390, 94)
+	widthLimit.MinSize = Vector2.new(250, 94)
+	widthLimit.Parent = card
+	Instance.new("UICorner", card).CornerRadius = UDim.new(0, 12)
+	local stroke = Instance.new("UIStroke")
+	stroke.Color = success and Color3.fromRGB(74, 220, 145) or Color3.fromRGB(245, 94, 94)
+	stroke.Transparency = 0.25
+	stroke.Thickness = 1.3
+	stroke.Parent = card
+
+	local statusDot = Instance.new("Frame")
+	statusDot.Position = UDim2.fromOffset(14, 17)
+	statusDot.Size = UDim2.fromOffset(9, 9)
+	statusDot.BackgroundColor3 = success and Color3.fromRGB(74, 220, 145) or Color3.fromRGB(245, 94, 94)
+	statusDot.BorderSizePixel = 0
+	statusDot.Parent = card
+	Instance.new("UICorner", statusDot).CornerRadius = UDim.new(1, 0)
+
+	local headingLabel = Instance.new("TextLabel")
+	headingLabel.BackgroundTransparency = 1
+	headingLabel.Position = UDim2.fromOffset(31, 10)
+	headingLabel.Size = UDim2.new(1, -45, 0, 25)
+	headingLabel.Font = Enum.Font.GothamBold
+	headingLabel.Text = heading
+	headingLabel.TextColor3 = success and Color3.fromRGB(110, 238, 165) or Color3.fromRGB(255, 125, 125)
+	headingLabel.TextSize = 14
+	headingLabel.TextXAlignment = Enum.TextXAlignment.Left
+	headingLabel.Parent = card
+
+	local detailLabel = Instance.new("TextLabel")
+	detailLabel.BackgroundTransparency = 1
+	detailLabel.Position = UDim2.fromOffset(14, 37)
+	detailLabel.Size = UDim2.new(1, -28, 0, 18)
+	detailLabel.Font = Enum.Font.Gotham
+	detailLabel.Text = detail or ""
+	detailLabel.TextColor3 = Color3.fromRGB(190, 205, 218)
+	detailLabel.TextSize = 11
+	detailLabel.TextXAlignment = Enum.TextXAlignment.Left
+	detailLabel.Parent = card
+
+	local countdown = Instance.new("TextLabel")
+	countdown.BackgroundTransparency = 1
+	countdown.Position = UDim2.fromOffset(14, 58)
+	countdown.Size = UDim2.new(1, -28, 0, 17)
+	countdown.Font = Enum.Font.Gotham
+	countdown.Text = "Closing in 3.0s"
+	countdown.TextColor3 = Color3.fromRGB(145, 165, 183)
+	countdown.TextSize = 10
+	countdown.TextXAlignment = Enum.TextXAlignment.Left
+	countdown.Parent = card
+
+	local track = Instance.new("Frame")
+	track.Position = UDim2.new(0, 14, 1, -8)
+	track.Size = UDim2.new(1, -28, 0, 3)
+	track.BackgroundColor3 = Color3.fromRGB(43, 58, 72)
+	track.BorderSizePixel = 0
+	track.Parent = card
+	Instance.new("UICorner", track).CornerRadius = UDim.new(1, 0)
+	local fill = Instance.new("Frame")
+	fill.Size = UDim2.fromScale(1, 1)
+	fill.BackgroundColor3 = success and Color3.fromRGB(74, 220, 145) or Color3.fromRGB(245, 94, 94)
+	fill.BorderSizePixel = 0
+	fill.Parent = track
+	Instance.new("UICorner", fill).CornerRadius = UDim.new(1, 0)
+
+	gateTweenService:Create(card, TweenInfo.new(0.28, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), {
+		Position = UDim2.new(0.5, 0, 0, 22)
+	}):Play()
+	gateTweenService:Create(fill, TweenInfo.new(NOTIFICATION_SECONDS, Enum.EasingStyle.Linear), {
+		Size = UDim2.new(0, 0, 1, 0)
+	}):Play()
+
+	task.spawn(function()
+		local startedAt = os.clock()
+		while noticeGui.Parent and noticeSerial == thisNotice do
+			local remaining = math.max(0, NOTIFICATION_SECONDS - (os.clock() - startedAt))
+			countdown.Text = string.format("Closing in %.1fs", remaining)
+			if remaining <= 0 then break end
+			task.wait(0.1)
+		end
+		if noticeGui.Parent and noticeSerial == thisNotice then
+			gateTweenService:Create(card, TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
+				Position = UDim2.new(0.5, 0, 0, -112)
+			}):Play()
+			task.wait(0.22)
+			if noticeGui.Parent and noticeSerial == thisNotice then noticeGui:Destroy() end
+		end
 	end)
 end
+
+local started = false
+local failedAttempts = 0
+local checking = false
+local function checkEnteredKey()
+	if started or checking then return end
+	checking = true
+	local entered = (keyInput.Text or ""):match("^%s*(.-)%s*$")
+	if entered == ACCESS_KEY then
+		started = true
+		checkKey.Text = "INITIALIZING..."
+		checkKey.AutoButtonColor = false
+		checkKey.BackgroundColor3 = Color3.fromRGB(48, 166, 125)
+		keyStatus.TextColor3 = Color3.fromRGB(100, 235, 150)
+		keyStatus.Text = "Key accepted. Initializing interface..."
+		gateGui:Destroy()
+		local callOk, loaded = pcall(runMain)
+		local ok = callOk and loaded == true
+		showKeyNotification(ok, ok and "ACCESS GRANTED" or "INITIALIZATION FAILED", ok and "FPS Boost interface enabled." or "The script encountered an error while loading.")
+	else
+		failedAttempts += 1
+		keyInput.Text = ""
+		keyStatus.TextColor3 = Color3.fromRGB(255, 115, 115)
+		keyStatus.Text = string.format("Incorrect key. Attempt %d.", failedAttempts)
+		showKeyNotification(false, "ACCESS DENIED", "The key was not recognized. Check it and try again.")
+		if failedAttempts % 5 == 0 then
+			checkKey.Active = false
+			checkKey.AutoButtonColor = false
+			for seconds = 5, 1, -1 do
+				if not gateGui.Parent then break end
+				checkKey.Text = "WAIT " .. seconds .. "s"
+				task.wait(1)
+			end
+			if gateGui.Parent then
+				checkKey.Text = "VERIFY KEY"
+				checkKey.Active = true
+				checkKey.AutoButtonColor = true
+			end
+		end
+	end
+	checking = false
+end
+checkKey.Activated:Connect(checkEnteredKey)
+keyInput.FocusLost:Connect(function(enterPressed)
+	if enterPressed then checkEnteredKey() end
+end)
+print("error?")
