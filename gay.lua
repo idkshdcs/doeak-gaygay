@@ -8,7 +8,14 @@ local Lighting = game:GetService("Lighting")
 local UserInputService = game:GetService("UserInputService")
 local RunService = game:GetService("RunService")
 local HttpService = game:GetService("HttpService")
-local TweenService = game:GetService("TweenService")
+local RealTweenService = game:GetService("TweenService")
+local tweenSpeed = 100 -- percent; higher makes menu animations quicker
+local TweenService = {
+	Create = function(_, object, info, goal)
+		return RealTweenService:Create(object, TweenInfo.new(info.Time * 100 / tweenSpeed,
+			info.EasingStyle, info.EasingDirection, info.RepeatCount, info.Reverses), goal)
+	end,
+}
 local TeleportService = game:GetService("TeleportService")
 
 local LocalPlayer = Players.LocalPlayer
@@ -63,7 +70,8 @@ local TEXT = {
 		run = "Apply", scanBtn = "Scan", confirm = "Tap again", deleteBtn = "Delete", hideAllBtn = "Hide all",
 		showAllBtn = "Show all", hideBtn = "Hide", hiddenBtn = "Hidden", selectAllBtn = "Select all",
 		press = "Press a key", copy = "Copy", copied = "Copied", resetBtn = "Reset", iconHint = "Icon id or link",
-		secThis = "This server", secList = "Players here", follow = { "Follow the mouse", "Off keeps it at screen center" },
+		secThis = "This server", reload = { "Reload after teleport", "Needs FPSBoost.lua in the workspace folder" },
+		noFile = "Save this script as FPSBoost.lua in the workspace folder", tween = { "Menu animation speed" }, secList = "Players here", follow = { "Follow the mouse", "Off keeps it at screen center" },
 		gameName = { "Game" }, restricted = "Roblox blocked this teleport (773): the place is restricted", secJoin = "Join by id", secHop = "Server hop", joinBtn = "Join", goBtn = "Go",
 		idHint = "Paste JobId here", searching = "Searching...", joining = "Joining...", badId = "That is not a JobId",
 		noServer = "No matching server found", limited = "Roblox is rate limiting, wait a minute",
@@ -115,7 +123,8 @@ local TEXT = {
 		run = "Áp dụng", scanBtn = "Quét", confirm = "Bấm lại", deleteBtn = "Xóa", hideAllBtn = "Ẩn hết",
 		showAllBtn = "Hiện hết", hideBtn = "Ẩn", hiddenBtn = "Đã ẩn", selectAllBtn = "Chọn tất cả",
 		press = "Nhấn phím", copy = "Sao chép", copied = "Đã chép", resetBtn = "Đặt lại", iconHint = "ID hoặc link",
-		secThis = "Máy chủ này", secList = "Người chơi ở đây", follow = { "Theo chuột", "Tắt thì nằm giữa màn hình" },
+		secThis = "Máy chủ này", reload = { "Tự chạy lại khi đổi máy chủ", "Cần FPSBoost.lua trong thư mục workspace" },
+		noFile = "Lưu script tên FPSBoost.lua vào thư mục workspace", tween = { "Tốc độ hiệu ứng menu" }, secList = "Người chơi ở đây", follow = { "Theo chuột", "Tắt thì nằm giữa màn hình" },
 		gameName = { "Trò chơi" }, restricted = "Roblox chặn dịch chuyển (773): nơi này bị hạn chế", secJoin = "Vào bằng id", secHop = "Đổi máy chủ", joinBtn = "Vào", goBtn = "Đi",
 		idHint = "Dán JobId vào đây", searching = "Đang tìm...", joining = "Đang vào...", badId = "JobId không hợp lệ",
 		noServer = "Không tìm thấy máy chủ phù hợp", limited = "Roblox giới hạn, đợi một phút",
@@ -160,7 +169,7 @@ local parentGui
 local ok, hui = pcall(function() return gethui() end)
 if ok and typeof(hui) == "Instance" then parentGui = hui
 else parentGui = LocalPlayer:WaitForChild("PlayerGui") end
-local VERSION = 17
+local VERSION = 19
 -- Refuse only a copy of this version that finished loading. Older or half-loaded
 -- copies are stopped and replaced, so they can never block a new run.
 local existing = parentGui:FindFirstChild("CuteBoostUI")
@@ -218,13 +227,14 @@ local function anyOn()
 end
 
 local CONFIG = "CuteBoost_v12.json"
+local autoReload = true
 local function saveConfig()
 	if type(writefile) ~= "function" then return end
 	pcall(function()
 		local names = {}
 		for name in pairs(hiddenNames) do table.insert(names, name) end
 		writefile(CONFIG, HttpService:JSONEncode({
-			theme = themeName, lang = lang, scale = userScale, key = keyName, auto = auto,
+			theme = themeName, reload = autoReload, tween = tweenSpeed, lang = lang, scale = userScale, key = keyName, auto = auto,
 			hidden = names, ring = ringOn, ringSize = ringSize,
 			icon = iconId > 0 and iconId or nil,
 		}))
@@ -241,6 +251,8 @@ local function loadConfig()
 	if THEMES[data.theme] then themeName = data.theme end
 	if TEXT[data.lang] then lang = data.lang end
 	userScale = number(data.scale, 0.85, 1.3, 1)
+	tweenSpeed = number(data.tween, 100, 250, 100)
+	autoReload = data.reload ~= false
 	ringSize = number(data.ringSize, 40, 600, 200)
 	iconId = math.floor(number(data.icon, 1, 1e18, ICON_ID))
 	ringOn, auto = data.ring == true, data.auto == true
@@ -1201,6 +1213,26 @@ switch(info, "hud", function() return hudOn end, function()
 end)
 action(info, "pvpFast", function() return T("run") end, function() raise(MAXLEVEL) end)
 
+-- Names only, refreshed when players join or leave.
+do
+	local listCard = section(pvp, "secList")
+	local holder = row(listCard, 96)
+	local names = label(holder, 14, 8, ROW - 28, 80, 12)
+	names.TextYAlignment = Enum.TextYAlignment.Top
+	local function show(leaving)
+		local all = {}
+		for _, other in ipairs(Players:GetPlayers()) do
+			if other ~= leaving then table.insert(all, tostring(other.DisplayName)) end
+		end
+		local count = #all
+		while #all > 30 do table.remove(all) end
+		names.Text = count .. ": " .. table.concat(all, ", ") .. (count > 30 and " ..." or "")
+	end
+	painter(show)
+	connect(Players.PlayerAdded, function() show() end)
+	connect(Players.PlayerRemoving, show)
+end
+
 ---------------------------------------------------------------- Player page
 local speedOriginal, jumpOriginal, collideOriginal = {}, {}, {}
 local function restoreSpeed()
@@ -1455,6 +1487,33 @@ action(hopSection, "under", function() return T("goBtn") end, function()
 		return quiet[#quiet > 0 and math.random(#quiet) or 1]
 	end)
 end)
+-- Queues the saved copy of this script to run again after a teleport.
+local SCRIPT_FILE = "FPSBoost.lua"
+local queueTeleport = queue_on_teleport or queueonteleport
+local queued = false
+local function reloadProblem()
+	if type(queueTeleport) ~= "function" then return "unsupported" end
+	if type(isfile) ~= "function" or type(readfile) ~= "function" or not isfile(SCRIPT_FILE) then
+		return "noFile"
+	end
+	return nil
+end
+switch(hopSection, "reload", function() return autoReload end, function()
+	autoReload = not autoReload
+	saveConfig()
+	local problem = autoReload and reloadProblem()
+	if problem then setServer(problem) else refresh() end
+end)
+connect(LocalPlayer.OnTeleport, function()
+	if queued or not autoReload or reloadProblem() then return end
+	queued = pcall(queueTeleport, [[
+if not game:IsLoaded() then game.Loaded:Wait() end
+local ok, data = pcall(function()
+	return game:GetService("HttpService"):JSONDecode(readfile("CuteBoost_v12.json"))
+end)
+if not (ok and data.reload == false) then loadstring(readfile("FPSBoost.lua"))() end
+]])
+end)
 slider(hopSection, "limit", 2, 20, 1, function() return playerLimit end, function(v) playerLimit = v end)
 
 ---------------------------------------------------------------- Settings page
@@ -1470,6 +1529,8 @@ action(look, "language", function() return T("langName") end, function()
 end)
 slider(look, "size", 85, 130, 5, function() return math.floor(userScale * 100 + 0.5) end,
 	function(v) userScale = v / 100 end, function(v) return v .. "%" end)
+slider(look, "tween", 100, 250, 10, function() return tweenSpeed end,
+	function(v) tweenSpeed = v end, function(v) return v .. "%" end)
 action(look, "key", function() return capturing and T("press") or keyName end, function()
 	capturing = true
 	refresh()
@@ -1518,6 +1579,7 @@ action(help, "reset", function() return T("resetBtn") end, function()
 	misc.speedValue, misc.jumpValue = 32, 80
 	bright, glowRange = 0, 0
 	shape, tint, thick, spin, hudOn = 1, 1, 2, true, false
+	tweenSpeed, autoReload = 100, true
 	applyBright()
 	applyGlow()
 	restoreCollide()
