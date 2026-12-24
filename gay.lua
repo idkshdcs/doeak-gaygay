@@ -2,8 +2,8 @@
 -- Entry point: load the animation module, then the FPS Boost UI library.
 
 local ANIMATION_URL = "https://raw.githubusercontent.com/idkshdcs/animation-loading/refs/heads/main/main-loading.lua"
-local LIBRARY_URL = "https://raw.githubusercontent.com/idkshdcs/libarydoeak/e2cabc4cc2ef88d0f06987e6e678ceb4986109a4/main-libary.lua"
-local LIBRARY_BUILD = "e2cabc4cc2ef88d0f06987e6e678ceb4986109a4"
+local LIBRARY_URL = "https://raw.githubusercontent.com/idkshdcs/libarydoeak/90a6604ec1e76808764187151967f48f9c09e30b/main-libary.lua"
+local LIBRARY_BUILD = "90a6604ec1e76808764187151967f48f9c09e30b"
 
 local function loadModule(url, label)
     local ok, source = pcall(function() return game:HttpGet(url) end)
