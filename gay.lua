@@ -25,7 +25,9 @@ local ok, err = pcall(function()
 
     local librarySourceOk, librarySource = pcall(function() return game:HttpGet(LIBRARY_URL) end)
     if not librarySourceOk then error("main-libary.lua download failed: " .. tostring(librarySource), 0) end
-    if type(librarySource) ~= "string" or not librarySource:find('tostring(__state.serverDetail or "")', 1, true) then
+    if type(librarySource) ~= "string"
+        or not librarySource:find('tostring(__state.serverDetail or "")', 1, true)
+        or not librarySource:find('tostring(__state.ICON_ID)', 1, true) then
         error("STALE LIBRARY RESPONSE: expected build " .. LIBRARY_BUILD, 0)
     end
     print("[gay.lua] verified library build " .. LIBRARY_BUILD)
