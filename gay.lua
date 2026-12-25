@@ -2,8 +2,8 @@
 -- Entry point: load the pinned animation module, then the FPS Boost UI library.
 
 local ANIMATION_URL = "https://raw.githubusercontent.com/idkshdcs/animation-loading/0956872322e613b4ad0fdd45d87127c5a28c1efb/main-loading.lua"
-local LIBRARY_URL = "https://raw.githubusercontent.com/idkshdcs/libarydoeak/78685ee538ab29609baf1225e7f42085b3a5b2b4/main-libary.lua"
-local LIBRARY_BUILD = "78685ee538ab29609baf1225e7f42085b3a5b2b4"
+local LIBRARY_URL = "https://raw.githubusercontent.com/idkshdcs/libarydoeak/edbecffed649b2cbf08c72fc57d347a31d5d35b3/main-libary.lua"
+local LIBRARY_BUILD = "edbecffed649b2cbf08c72fc57d347a31d5d35b3"
 local MAX_ATTEMPTS = 3
 
 local function download(url, label)
